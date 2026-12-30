@@ -106,6 +106,7 @@ class SportsVisionPipeline:
         pose_path = output_dir / "poses.jsonl"
         pose_file = pose_path.open("w", encoding="utf-8") if self.config.enable_pose else None
         last_ball_field: tuple[float, float] | None = None
+        last_ball_time_s: float | None = None
         formation_stride = max(1, int(round(fps * self.config.formation_interval_s)))
         device = None if self.config.device == "auto" else self.config.device
 
@@ -188,8 +189,11 @@ class SportsVisionPipeline:
                         by = float((best_box[1] + best_box[3]) / 2.0)
                         projected = self.calibration.project((bx, by))
                         if self.calibration.in_bounds(projected, margin_m=6.0):
-                            if last_ball_field is None or math.dist(last_ball_field, projected) < 18.0:
+                            # Do not gate a new observation against a stale position indefinitely.
+                            stale = last_ball_time_s is not None and time_s - last_ball_time_s >= 1.0
+                            if last_ball_field is None or stale or math.dist(last_ball_field, projected) < 18.0:
                                 last_ball_field = projected
+                                last_ball_time_s = time_s
                                 ball = {"pixel": (bx, by), "field_position": projected}
 
                 analytics.update_possession(last_ball_field if ball is not None else None, players)
